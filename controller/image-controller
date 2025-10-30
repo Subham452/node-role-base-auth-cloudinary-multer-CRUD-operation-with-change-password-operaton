@@ -1,0 +1,196 @@
+
+// const Image = require('../models/images');
+// const { uploadToCloudinary }= require('../helplers/cloudinaryHelper');
+
+// const uploadImageController = async(req, res)=>{
+//     try{
+
+//         // check the file is not missing
+//         if(!req.file){
+//             return res.status(400).json({
+//                 message:"File is missing, please upload a image",
+//                 success:"failed",
+//                 success:false,
+//             });
+//         }
+
+//         const { url, publicId  } = await uploadToCloudinary(req.file.path);
+
+//         // now we get the url and publicId
+//         // now store this info along with user id in mongodb
+
+//         const newlyUploadedImage = new Image({
+//             url: cloudinaryResult.url,
+//             publicId: cloudinaryResult.publicId,
+//             uploadedBy: req.userInfo.id, 
+//         });
+//         //     url,
+//         //     publicId,
+//         //     uploadedBy: req.userInfo.userId,
+//         // });
+
+//         await newlyUploadedImage.save();
+
+//         res.status(201).json({
+//             message:"Successfully uploaded image",
+//             status:"success",
+//             success:true,
+//             image: newlyUploadedImage,
+//         })
+
+//     }
+//        catch(err){
+//         res.status(500).json({
+//             message:err.message,
+//             status:"error",
+//             success:false,
+//         });
+//        }
+// }
+
+// module.exports = {
+//     uploadImageController
+// }
+
+const fs = require('fs/promises'); // CRITICAL: Import for file cleanup
+const Image = require('../models/images');
+const { uploadToCloudinary } = require('../helplers/cloudinaryHelper');
+const cloudinary = require('../config/cloudinary');
+
+const uploadImageController = async (req, res) => {
+
+    const file = req.file;
+
+    try {
+        // 1. Check if the file is missing
+        if (!file) {
+            return res.status(400).json({
+                message: "File is missing, please upload an image.",
+                status: "failed",
+                success: false,
+            });
+        }
+
+        // 2. Upload to Cloudinary. Variables 'url' and 'publicId' are destructured here.
+        const { url, publicId } = await uploadToCloudinary(file.path);
+
+        if (!url) {
+            throw new Error("Cloudinary upload failed or returned no URL.");
+        }
+
+        // 3. Save to MongoDB
+        const newlyUploadedImage = new Image({
+            // FIX: Use the destructured variables directly
+            url: url,          // or just 'url'
+            publicId: publicId, // or just 'publicId'
+
+            // Assuming 'id' is the correct property name for the user ID
+            uploadedBy: req.userInfo.id,
+        });
+
+        await newlyUploadedImage.save();
+
+        // 4. Send Success Response
+        return res.status(201).json({
+            message: "Successfully uploaded image",
+            status: "success",
+            success: true,
+            image: newlyUploadedImage,
+        });
+
+    } catch (err) {
+        // Log the error for debugging
+        console.error("Image Upload Controller Error:", err.message);
+
+        return res.status(500).json({
+            message: "Failed to upload image: " + err.message,
+            status: "error",
+            success: false,
+        });
+
+    }
+    //  finally {
+    //     // CRITICAL: Delete the local file after processing (success or failure)
+    //     if (file && file.path) {
+    //         await fs.unlink(file.path).catch(cleanupErr => {
+    //             console.error("Error deleting local file:", cleanupErr);
+    //         });
+    //     }
+    // }
+}
+
+const fetchImagesController = async (req, res) => {
+    try {
+        // this fetch all the images
+        const Images = await Image.find({});
+
+        if (!Images) {
+            return res.status(403).json({
+                message: "No image found!",
+                status: "failed",
+                success: false,
+            });
+        }
+
+        else {
+            return res.status(200).json({
+                message: "Successfully fetch all the images",
+                status: "success",
+                success: true,
+                images: Images,
+            });
+        }
+    }
+
+const deleteImageById = async (req, res) => {
+        //only those image is delete possible,
+        // which are uploadedby that same user.
+
+        try {
+
+            const imageId = req.params.id;
+            const userId = req.userInfo.id;
+
+            const image = await Image.findById(imageId);
+
+            if (!image) {
+                return res.status(404).json({
+                    message: "Image not found with this id",
+                    status: "failed",
+                    success: false,
+                });
+            }
+
+            //now check the reqesting persons and uploading person is same or not
+            if (image.uploadedBy.toString() !== userId.toString()) {
+                return res.status(403).json({
+                    message: "Only the original uploader of this photo has the authority to delete it",
+                    status: "failed",
+                    success: false,
+                });
+            }
+            //now delete the image from cloudinarty
+            await cloudinary.uploader.destroy(image.publicId);
+
+            //now delete image from mongodb
+            await Image.findByIdAndDelete(imageId);
+        }
+
+    }
+
+        catch (err) {
+            res.status(500).json({
+                message: res.message,
+                status: "error",
+                success: false,
+            });
+        }
+
+    }
+
+    module.exports = {
+        uploadImageController,
+        fetchImagesController,
+        deleteImageById,
+    }
+
